@@ -38,6 +38,26 @@ __all__ = ["PLAN_FILE", "EDITED_PLAN_FILE", "PlanRun", "read_plan"]
 
 PLAN_FILE = "plan.json"
 EDITED_PLAN_FILE = "plan.edited.json"
+
+
+def _words(text: str) -> str:
+    """Text compared the way a person reads it: case, quotes and punctuation ignored."""
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in text.casefold()).split())
+
+
+def _same_text(found: str, wanted: str) -> bool:
+    """Whether a check that ran for ``found`` is evidence for a criterion that wants ``wanted`` (the same words, or one
+    holding the other). A check of the same kind for other words is not: "Cancelled is shown" never proves "Saved"."""
+    a, b = _words(found), _words(wanted)
+    if not a or not b:
+        return False
+    return a == b or f" {a} " in f" {b} " or f" {b} " in f" {a} "
+
+
+def _clip_text(text: str, limit: int = 500) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 # A step's outcome checks as the ledger names them, per criterion check form.
 _LEDGER_CHECKS = {
     # A step's 'the "Name" field contains "x"' is planned as page text and checked on the field itself (verify.field_check).
@@ -245,11 +265,25 @@ class PlanRun:
                     ),
                     None,
                 )
+                mismatch: str | None = None
                 if match is None and ran:  # the same check of the step's outcome, in order (its text written another way)
-                    match = next((position for position, entry in enumerate(entries) if position not in used and entry.check in labels), None)
-                if match is None and ran:
+                    match = next(
+                        (
+                            position
+                            for position, entry in enumerate(entries)
+                            if position not in used and entry.check in labels and (criterion.check == "judged" or _same_text(entry.expected, wanted))
+                        ),
+                        None,
+                    )
+                    if match is None:  # a check of the same kind for other text is not evidence for this criterion
+                        other = next((entry for position, entry in enumerate(entries) if position not in used and entry.check in labels), None)
+                        if other is not None:
+                            mismatch = _clip_text(f"no check matched; a check of the same kind looked for {other.expected!r}, not {self.redact(literal)!r}")
+                if match is None and ran and mismatch is None:
                     match = next((position for position, entry in enumerate(entries) if position not in used and entry.check in ("semantic",)), None)
-                if match is None:
+                if match is None and mismatch is not None:
+                    status, actual = "unverified", mismatch
+                elif match is None:
                     status, actual = "not_run", ("checked by meaning instead" if ran else "the step did not run")
                 else:
                     used.add(match)

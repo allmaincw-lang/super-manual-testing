@@ -173,6 +173,7 @@ class CoverageGap(_Model):
     step: StepNumber
     probability: Annotated[float, Field(ge=0.0, le=1.0)] = Field(description="The audit's probability that the plan covers every obligation of the step")
     repaired: bool = False
+    answered: bool = Field(default=True, description="False when the audit gave no usable answer for the step: it is a gap, never covered")
 
 
 class Coverage(_Model):

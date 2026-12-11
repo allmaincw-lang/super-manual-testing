@@ -63,3 +63,9 @@ testzeus_hercules/ui/static/
 
 # Local run output from older versions
 /run_data/
+
+# Super manual tester: videos, screenshots and stamps stay on the Mac (this repository is public), and so do the
+# filled-in settings and batch files
+/.super-tester/
+/super-tester.toml
+/batches/

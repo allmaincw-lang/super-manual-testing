@@ -294,6 +294,31 @@ def test_a_gap_the_repair_does_not_close_is_a_lint_error() -> None:
     assert plan.coverage.open_gaps[0].probability == 0.1
 
 
+class SilentDecider(FixedDecider):
+    """Gives no answer to the coverage question of the steps in ``silent`` (a missing or unexpected answer)."""
+
+    def __init__(self, silent: set[int], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.silent = silent
+
+    async def decide(self, request: Any, *, purpose: str) -> Decision:
+        decision = await super().decide(request, purpose=purpose)
+        if purpose != "coverage":
+            return decision
+        kept = {qid: answer for qid, answer in decision.answers.items() if not (qid.startswith("step_") and int(qid.split("_")[1]) in self.silent)}
+        return Decision(answers=kept, engine=decision.engine, model_version=decision.model_version, latency_ms=decision.latency_ms, cost_usd=decision.cost_usd)
+
+
+def test_an_unanswered_coverage_question_is_a_gap_never_covered() -> None:
+    """Gap review #13: a missing answer used to get 0.5, which is not below the gap line, so the step read as covered."""
+    case = records_case()
+    decider = SilentDecider({3})
+    interpreter = ScriptedInterpreter(READINGS, repairs={STEPS[2]: fills("Record Name", "Acme")})
+    plan = _make(case, interpreter, decider).plan
+    assert [(gap.step, gap.answered, gap.repaired) for gap in plan.coverage.gaps] == [(3, False, False)]
+    assert [(finding.code, finding.step) for finding in plan.lint_errors] == [("coverage_gap", 3)]
+
+
 def test_a_plan_is_reused_until_the_case_or_the_model_changes(tmp_path: Path) -> None:
     store = PlanStore(tmp_path / "plans")
     interpreter = ScriptedInterpreter(READINGS)

@@ -1,0 +1,78 @@
+# Super manual tester settings. Copy this file to super-tester.toml in the Hercules project folder and fill it in.
+# Never write a key or a password here: each line ending in _env names the environment variable that holds it.
+
+hercules_version = "2.0.3"   # pinned: the tester refuses to run on another Hercules version
+
+# --------------------------------------------------------------------------- where the app runs
+# Both addresses were given by Chase from memory on Dec 11 and are NOT YET CONFIRMED. An item run against a target
+# whose confirmed is false is stamped grey, never green. Set confirmed = true once the address is checked.
+
+[targets.closer_os]
+base_url = "https://genads.org"          # Closer OS (Chase, Dec 11; not yet confirmed; the build is on a Cloudflare dev server)
+confirmed = false
+login_path = "/"                          # FILL IN: the page a person signs in on
+login_steps = [                           # FILL IN: how a person signs in, one action per line
+  'Fill "{{username}}" in "Email"',
+  'Fill "{{password}}" in "Password"',
+  'Click the "Sign in" button',
+]
+note = "Closer OS; address given by Chase from memory"
+
+[targets.crm]
+base_url = "https://crm.genads.org"      # the GHL CRM (Chase, Dec 11; not yet confirmed). Use a TEST sub-account only.
+confirmed = false
+login_path = "/"
+login_steps = [
+  'Fill "{{username}}" in "Email"',
+  'Fill "{{password}}" in "Password"',
+  'Click the "Sign in" button',
+]
+note = "GHL CRM; records the tester creates carry the batch tag {{tag}}"
+
+# --------------------------------------------------------------------------- one test login per role
+# Copy a block per role. The login lives in the two environment variables named here, set on the Mac, never in a file.
+# signed_in_check is what the page shows once this role is signed in (it proves the role, gap review #30).
+
+[roles.admin]
+target = "closer_os"
+username_env = "SUPER_TESTER_ADMIN_USER"
+password_env = "SUPER_TESTER_ADMIN_PASSWORD"
+signed_in_check = ""                      # FILL IN, for example: I should see "Admin"
+confirmed = false
+
+# --------------------------------------------------------------------------- the build check
+# Before item 1 the tester reads the build ID from the running app and stops if it is not the signed-off build.
+# FILL IN once the app shows its build: a URL (relative to the target or full) and a JSON key or a response header.
+
+[build_check]
+url = ""          # for example "/version.json"
+json_key = ""     # for example "build_id" (dotted for nested values)
+header = ""       # or a response header, for example "x-build-id"
+
+# --------------------------------------------------------------------------- JEV and the step reader (off the Mac)
+
+[jev]
+api_key_env = "OPENROUTER_API_KEY"        # the OpenRouter key, set as an environment variable on the Mac
+egress = "hybrid"                         # hybrid: page text, and screenshots when JEV is unsure; hybrid-text: text only
+
+[reader]                                  # the model that reads the plain-English steps (hybrid mode)
+provider = "openrouter"
+model = ""                                # FILL IN: an OpenRouter model id
+api_key_env = "OPENROUTER_API_KEY"
+
+# --------------------------------------------------------------------------- one light browser
+
+[browser]
+main = "chromium"                         # Playwright's headless shell Chromium
+backup = "webkit"                         # used only when Chromium cannot start, never to retry a failed check
+headless = true
+video = true                              # every item is filmed
+viewport = "1280x800"
+
+[run]
+parallel_runs = 1                         # one item at a time; the tester refuses anything else
+explore = false                           # the Explore swarm is never started
+telemetry = false
+item_timeout_s = 600
+max_fix_rounds = 2                        # after two red rounds an item goes to Chase
+evidence_dir = ".super-tester/evidence"

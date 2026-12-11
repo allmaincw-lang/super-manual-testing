@@ -29,7 +29,7 @@ from testzeus_hercules.cases.gherkin import VERIFY_ACTION
 from testzeus_hercules.cases.models import TestCase
 from testzeus_hercules.cases.plan import Amendment, Coverage, CoverageGap, Plan, PlanStep, PlanTiming
 from testzeus_hercules.decide.engine import DecisionEngine
-from testzeus_hercules.engine.coverage import audit, audited_steps
+from testzeus_hercules.engine.coverage import COVERED_AT, audit, audited_steps
 from testzeus_hercules.engine.intent import CaseItem, CaseReading, Interpreter, case_items, normalise_step_text
 from testzeus_hercules.engine.lint import lint_plan
 from testzeus_hercules.engine.plan import PlanError, PlanStore, approved, build_plan, case_hash, check_plan, now_iso, plan_key, step_text
@@ -189,10 +189,16 @@ async def _covered(
     calls, cost = first.calls, first.cost_usd
     repaired_steps: list[int] = []
     final = dict(first.probabilities)
+    unanswered = set(first.unanswered)
     repair = getattr(interpreter, "repair_case", None)
     repaired = False
     if gaps and callable(repair):
-        reasons = {step: f"the check found the reading may leave out part of this step ({probability:.0%} likely covered)" for step, probability in gaps.items()}
+        reasons = {
+            step: "the check gave no answer for this step, so it is not known to be covered"
+            if step in unanswered
+            else f"the check found the reading may leave out part of this step ({probability:.0%} likely covered)"
+            for step, probability in gaps.items()
+        }
         fixed = await repair(items, reasons, names=names)
         repaired = True
         if fixed.intents:
@@ -208,7 +214,16 @@ async def _covered(
                 calls += again.calls
                 cost = round((cost or 0.0) + (again.cost_usd or 0.0), 6) if (cost is not None or again.cost_usd is not None) else None
                 final.update(again.probabilities)
-    gap_list = [CoverageGap(step=step, probability=round(probability, 4), repaired=final.get(step, probability) >= 0.5) for step, probability in sorted(gaps.items())]
+                unanswered = (unanswered - set(again.probabilities)) | set(again.unanswered)
+    gap_list = [
+        CoverageGap(
+            step=step,
+            probability=round(probability, 4),
+            repaired=step not in unanswered and final.get(step, probability) >= COVERED_AT,
+            answered=step not in first.unanswered,
+        )
+        for step, probability in sorted(gaps.items())
+    ]
     coverage = Coverage(checked=True, engine=first.engine, steps=len(steps), gaps=gap_list, repaired=repaired_steps, calls=calls, cost_usd=cost)
     return plan.model_copy(update={"coverage": coverage}), reading, records, repaired
 
