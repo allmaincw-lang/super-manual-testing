@@ -4,7 +4,8 @@ The plan comes from the local model's case reading; the audit asks the decider (
 hybrid mode, the local model in pure mode) one yes/no question per source step: does the
 plan for this step carry out every action its words ask for and check every outcome they
 state? Each question shows the step's text, its expected outcome and the plan steps with
-their criteria. A step below :data:`COVERED_AT` is a gap; the planner reads the gaps again
+their criteria. A step below :data:`COVERED_AT` is a gap; a step the audit gives no usable
+answer for is a gap too (never counted as covered); the planner reads the gaps again
 once (:meth:`~testzeus_hercules.engine.intent.LLMInterpreter.repair_case`) and asks again
 about those steps only; what is still a gap becomes a lint error. Steps the plan does not
 read before the run (API, SQL and quality payloads, which run as written, and steps read
@@ -33,16 +34,24 @@ _CLIP = 600
 
 @dataclass(frozen=True)
 class AuditResult:
-    """Per audited step, the probability that the plan covers it; the requests' records; calls and cost."""
+    """Per audited step, the probability that the plan covers it; the requests' records; calls and cost.
+
+    ``unanswered`` lists the steps the audit gave no usable answer for. Their probability is a placeholder, so they are
+    always gaps: an unanswered question is never read as covered.
+    """
 
     probabilities: dict[int, float]
     records: list[dict[str, Any]]
     calls: int
     cost_usd: float | None
     engine: str | None
+    unanswered: frozenset[int] = frozenset()
 
     def gaps(self) -> dict[int, float]:
-        return {step: probability for step, probability in self.probabilities.items() if probability < COVERED_AT}
+        return {step: probability for step, probability in self.probabilities.items() if probability < COVERED_AT or step in self.unanswered}
+
+    def covered(self, step: int) -> bool:
+        return step in self.probabilities and step not in self.unanswered and self.probabilities[step] >= COVERED_AT
 
 
 def _clip(text: str | None) -> str:
@@ -75,6 +84,7 @@ async def audit(plan: Plan, decider: DecisionEngine, *, steps: Sequence[int] | N
     cost = 0.0
     priced = False
     engine: str | None = None
+    unanswered: set[int] = set()
     for start in range(0, len(numbers), MAX_QUESTIONS):
         group = numbers[start : start + MAX_QUESTIONS]
         listed = {item.number: item for item in plan.source_steps}
@@ -115,7 +125,11 @@ async def audit(plan: Plan, decider: DecisionEngine, *, steps: Sequence[int] | N
             priced = True
         for number in group:
             answer = decision.answers.get(f"step_{number}")
-            probabilities[number] = answer.noul if isinstance(answer, NoulAnswer) else 0.5
+            if isinstance(answer, NoulAnswer):
+                probabilities[number] = answer.noul
+            else:  # no usable answer: a placeholder probability, and the step stays a gap
+                probabilities[number] = 0.5
+                unanswered.add(number)
         records.append(
             {
                 "purpose": COVERAGE_PURPOSE,
@@ -126,7 +140,8 @@ async def audit(plan: Plan, decider: DecisionEngine, *, steps: Sequence[int] | N
                 "cost_usd": decision.cost_usd,
                 "steps": group,
                 "probabilities": {str(number): round(probabilities[number], 4) for number in group},
+                "unanswered": [number for number in group if number in unanswered],
                 "request": strip_image_payloads(request.to_wire()),
             }
         )
-    return AuditResult(probabilities=probabilities, records=records, calls=len(records), cost_usd=round(cost, 6) if priced else None, engine=engine)
+    return AuditResult(probabilities=probabilities, records=records, calls=len(records), cost_usd=round(cost, 6) if priced else None, engine=engine, unanswered=frozenset(unanswered))

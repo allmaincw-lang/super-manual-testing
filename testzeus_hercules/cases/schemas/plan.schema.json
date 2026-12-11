@@ -176,6 +176,12 @@
       "additionalProperties": false,
       "description": "A source step the coverage audit found not fully covered by the plan.",
       "properties": {
+        "answered": {
+          "default": true,
+          "description": "False when the audit gave no usable answer for the step: it is a gap, never covered",
+          "title": "Answered",
+          "type": "boolean"
+        },
         "probability": {
           "description": "The audit's probability that the plan covers every obligation of the step",
           "maximum": 1.0,

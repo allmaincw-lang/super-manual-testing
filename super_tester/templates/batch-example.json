@@ -1,0 +1,26 @@
+{
+  "batch_id": "B-2026-12-11-01",
+  "build_id": "FILL-IN-the-build-the-verifier-signed-off",
+  "target": "closer_os",
+  "written_by": "supervisor",
+  "items": [
+    {
+      "item_id": "CO-101",
+      "title": "Saving a contact's phone number keeps it after a reload",
+      "role": "admin",
+      "start_page": "/contacts",
+      "steps": [
+        "Click the \"New contact\" button",
+        "Fill \"Test {{tag}}\" in \"Name\"",
+        "Fill \"5551234567\" in \"Phone\"",
+        "Click the \"Save\" button"
+      ],
+      "expected": [
+        {"text": "I should see \"Test {{tag}}\"", "spec_ref": "Contacts spec, section 2.1", "spec_version": "v3"},
+        {"text": "I should see \"(555) 123-4567\"", "spec_ref": "Contacts spec, section 2.1", "spec_version": "v3"}
+      ],
+      "recheck_page": "/contacts",
+      "critical": true
+    }
+  ]
+}

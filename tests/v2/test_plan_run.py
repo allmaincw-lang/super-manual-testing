@@ -400,3 +400,24 @@ def test_a_criterion_checked_on_the_field_itself_takes_the_field_checks_result(t
 
     assert [(r.criterion, r.status, r.actual) for r in run.outcome_results(3, [held])] == [("3.1.c1", "passed", 'the "Greeting" field holds "Welcome"')]
     assert [(r.status, r.actual) for r in run.outcome_results(3, [wrong])] == [("failed", 'the "Greeting" field holds "Hello"')]
+
+
+def test_a_check_for_other_text_is_not_evidence_for_a_criterion(tmp_path: Path) -> None:
+    """Gap review #38: after the exact match failed, a passing check of the same kind for other text ("Cancelled") was
+    taken as the evidence for the criterion ("Welcome"). It is now left unverified and both texts are shown."""
+    from testzeus_hercules.engine.plan_run import PlanRun
+    from testzeus_hercules.engine.verify import LedgerEntry
+
+    h = _harness(tmp_path, actions=FakeActions(text="Welcome, alice"))
+    h.run(case(Step(action="Open /login"), Step(action='click "Sign in"'), Step(action="verify", expected='I should see "Welcome"')))
+    run = object.__new__(PlanRun)
+    run.plan = Plan.model_validate(_plan(h))
+    run.redact = lambda text: text
+    run.resolve = lambda text: text
+
+    other = LedgerEntry(step=3, check="text_contains", expected="Cancelled", actual='the page shows "Cancelled"', verdict="passed")
+    reworded = LedgerEntry(step=3, check="text_contains", expected="welcome!", actual='the page shows "Welcome!"', verdict="passed")
+
+    [result] = run.outcome_results(3, [other])
+    assert result.status == "unverified" and "Cancelled" in (result.actual or "") and "Welcome" in (result.actual or "")
+    assert [(r.status, r.actual) for r in run.outcome_results(3, [reworded])] == [("passed", 'the page shows "Welcome!"')]
