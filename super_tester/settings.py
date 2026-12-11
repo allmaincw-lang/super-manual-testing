@@ -10,7 +10,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 PINNED_HERCULES = "2.0.3"
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
@@ -173,7 +173,7 @@ def parse(data: dict[str, Any]) -> Settings:
         roles=roles,
         build_check=BuildCheck(url=str(build.get("url", "")), json_key=str(build.get("json_key", "")), header=str(build.get("header", ""))),
         jev_key_env=_env_name(jev.get("api_key_env", "OPENROUTER_API_KEY"), "jev.api_key_env"),
-        reader_provider=str(reader.get("provider", "openrouter")),
+        reader_provider=str(reader.get("provider", "auto")),
         reader_model=str(reader.get("model", "")),
         reader_key_env=_env_name(reader.get("api_key_env", "OPENROUTER_API_KEY"), "reader.api_key_env"),
         egress=egress,
@@ -191,11 +191,45 @@ def parse(data: dict[str, Any]) -> Settings:
     )
 
 
-def load(path: Path) -> Settings:
+TEMPLATE = Path(__file__).resolve().parent / "templates" / "super-tester.toml"
+
+# Settings the .env file can give (an empty value leaves the settings file's value).
+ENV_SETTINGS = {
+    "SUPER_TESTER_CLOSER_OS_URL": ("targets", "closer_os", "base_url"),
+    "SUPER_TESTER_CRM_URL": ("targets", "crm", "base_url"),
+    "SUPER_TESTER_READER_MODEL": ("reader", "model"),
+    "SUPER_TESTER_BUILD_URL": ("build_check", "url"),
+    "SUPER_TESTER_BUILD_JSON_KEY": ("build_check", "json_key"),
+    "SUPER_TESTER_BUILD_HEADER": ("build_check", "header"),
+}
+
+
+def apply_env(data: dict[str, Any], env: Mapping[str, str]) -> dict[str, Any]:
+    """The settings with what the environment (and so the .env file) gives laid over them.
+
+    ``SUPER_TESTER_CONFIRMED`` lists the targets and roles that have been checked, comma-separated, for example
+    ``closer_os,crm,admin``; anything not listed keeps its own ``confirmed`` value.
+    """
+    for name, path in ENV_SETTINGS.items():
+        value = (env.get(name) or "").strip()
+        if not value:
+            continue
+        node = data
+        for part in path[:-1]:
+            node = node.setdefault(part, {})
+        node[path[-1]] = value
+    for name in (part.strip() for part in (env.get("SUPER_TESTER_CONFIRMED") or "").split(",")):
+        for section in ("targets", "roles"):
+            if name and name in (data.get(section) or {}):
+                data[section][name]["confirmed"] = True
+    return data
+
+
+def load(path: Path | None, env: Mapping[str, str] | None = None) -> Settings:
+    """The settings file (the bundled template when there is none), with the environment's settings laid over it."""
+    source = path if path is not None and path.is_file() else TEMPLATE
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise SettingsError(f"{path} not found: copy super_tester/templates/super-tester.toml there and fill it in") from exc
+        data = tomllib.loads(source.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
-        raise SettingsError(f"{path}: {exc}") from exc
-    return parse(data)
+        raise SettingsError(f"{source}: {exc}") from exc
+    return parse(apply_env(data, env or {}))

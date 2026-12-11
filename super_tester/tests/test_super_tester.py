@@ -45,7 +45,6 @@ def ready_settings():
             "roles.admin.signed_in_check": 'I should see "Admin"',
             "build_check.url": "/version.json",
             "build_check.json_key": "build_id",
-            "reader.model": "some/model",
         }
     )
 
@@ -217,9 +216,9 @@ class RunnerTests(unittest.TestCase):
         run = lambda command, env, timeout: (0, "2.0.3\n", "")
         problems = preflight(template_settings(), example_batch(), {}, run)
         text = "\n".join(problems)
-        self.assertIn("OPENROUTER_API_KEY", text)
+        self.assertIn("no model key found", text)
+        self.assertIn("ANTHROPIC_API_KEY", text)
         self.assertIn("SUPER_TESTER_ADMIN_PASSWORD", text)
-        self.assertIn("reader.model", text)
         self.assertEqual(preflight(ready_settings(), example_batch(), self.ENV, run), [])
 
     def test_a_wrong_build_stops_before_any_browser(self):
@@ -245,7 +244,9 @@ class RunnerTests(unittest.TestCase):
             browser = case["environment"]["browser"]
             browsers.append(browser)
             self.assertEqual(env["HERCULES_TELEMETRY"], "false")
+            self.assertEqual((env["HERCULES_DECIDER_BACKEND"], env["HERCULES_LLM_PROVIDER"]), ("jev", "openrouter"))
             self.assertIn("--strict", command)
+            self.assertEqual(command[command.index("--mode") + 1], "hybrid")
             if browser == "chromium":
                 return 2, "", "BrowserType.launch: Executable doesn't exist"
             write_run(project, "run-webkit")
@@ -257,6 +258,22 @@ class RunnerTests(unittest.TestCase):
         kept = sorted(path.name for path in (outcome.folder / "CO-101" / "run-webkit").iterdir())
         self.assertEqual(kept, ["final-screenshot.jpg", "plan.json", "run.json", "video.webm"])
         self.assertTrue((outcome.folder / "stamp.json").is_file())
+
+    def test_an_anthropic_key_alone_runs_claude_for_everything(self):
+        project = Path(tempfile.mkdtemp())
+        seen = {}
+
+        def run(command, env, timeout):
+            if command[1] == "version":
+                return 0, "2.0.3", ""
+            seen.update(mode=command[command.index("--mode") + 1], jev="--jev-key-env" in command, backend=env["HERCULES_DECIDER_BACKEND"], provider=env["HERCULES_LLM_PROVIDER"], model=env["HERCULES_LLM_MODEL"])
+            write_run(project, "run-1")
+            return 0, json.dumps({"run_id": "run-1", "status": "passed"}), ""
+
+        env = {"ANTHROPIC_API_KEY": "x", "SUPER_TESTER_ADMIN_USER": "u", "SUPER_TESTER_ADMIN_PASSWORD": "p"}
+        outcome = run_batch(example_batch(build_id="abc"), ready_settings(), project, env=env, run=run, fetch=lambda url: ({}, b'{"build_id": "abc"}'))
+        self.assertEqual(seen, {"mode": "pure", "jev": False, "backend": "local", "provider": "anthropic", "model": "claude-sonnet-5-5"})
+        self.assertEqual(outcome.stamp.verdict, GREEN)
 
     def test_a_failed_check_is_never_retried_in_the_backup_browser(self):
         self.assertFalse(browser_did_not_start(1, {"steps": [{"status": "passed"}, {"status": "failed"}]}, ""))

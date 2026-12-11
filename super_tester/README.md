@@ -14,8 +14,7 @@ stamps each one:
 | What | Setting |
 |---|---|
 | Browser | Playwright's headless shell Chromium, one at a time; WebKit only if Chromium cannot start |
-| Decisions | JEV through OpenRouter (hybrid mode), not a local model |
-| Reading the steps | a model on OpenRouter, not a local model |
+| Model | a hosted model, never a local one: whichever key is found (OpenRouter with JEV, Anthropic or OpenAI) |
 | Explore swarm | never started |
 | Parallel runs | 1, enforced |
 | Telemetry | off |
@@ -23,13 +22,20 @@ stamps each one:
 
 ## Set up once
 
-1. Copy `super_tester/templates/super-tester.toml` to `super-tester.toml` in the project folder and fill in the lines
-   marked FILL IN: the sign-in steps, one block per role, the build check and the reader model.
-2. Set the keys and logins as environment variables on the Mac (never in a file), for example in `~/.zshrc`:
-   `OPENROUTER_API_KEY`, and per role the two variables its block names, like `SUPER_TESTER_ADMIN_USER` and
-   `SUPER_TESTER_ADMIN_PASSWORD`. Use test logins, and for the GHL CRM a test sub-account.
-3. Once an address and a role are checked, set their `confirmed = true`. Until then items stamp grey, never green.
-4. `python -m super_tester check --batch batches/<batch>.json` lists anything still missing.
+1. Keys and logins come from `.env` files the tester finds by itself: the repository root, the project folder, the
+   folders above the repository up to the home folder, a Closer OS folder next to the repository, and `~/.env`. A file
+   given with `--env-file` (or `SUPER_TESTER_ENV_FILE`) comes first. It prints which files it read, never a value.
+   `.env.example` lists every name it reads. Never commit a `.env` file; git ignores them.
+2. One model key is enough, and the first found is used: `OPENROUTER_API_KEY` (JEV decides, Claude Sonnet 5.5 on
+   OpenRouter reads the steps), else `ANTHROPIC_API_KEY` (Claude Sonnet 5.5 does everything), else `OPENAI_API_KEY`
+   (GPT-6.2 Astra does everything). `SUPER_TESTER_PROVIDER` and `SUPER_TESTER_READER_MODEL` override the choice.
+3. A test login per role: `SUPER_TESTER_ADMIN_USER` and `SUPER_TESTER_ADMIN_PASSWORD` for the admin role. For the
+   GHL CRM, use a test sub-account.
+4. The settings file is optional: without `super-tester.toml` the bundled template is used. Copy it to change the
+   sign-in steps, add roles or set the build check (or set `SUPER_TESTER_BUILD_URL` and `SUPER_TESTER_BUILD_JSON_KEY`).
+5. Once an address and a role are checked, list them in `SUPER_TESTER_CONFIRMED` (for example `closer_os,admin`) or
+   set their `confirmed = true`. Until then items stamp grey, never green.
+6. `python -m super_tester check --batch batches/<batch>.json` lists anything still missing.
 
 ## Each batch
 

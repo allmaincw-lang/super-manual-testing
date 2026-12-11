@@ -49,15 +49,17 @@ url = ""          # for example "/version.json"
 json_key = ""     # for example "build_id" (dotted for nested values)
 header = ""       # or a response header, for example "x-build-id"
 
-# --------------------------------------------------------------------------- JEV and the step reader (off the Mac)
+# --------------------------------------------------------------------------- the model (off the Mac)
+# The tester uses whichever key it finds in the environment or a .env file: OPENROUTER_API_KEY (JEV decides, a model on
+# OpenRouter reads the steps), else ANTHROPIC_API_KEY, else OPENAI_API_KEY. See super_tester/models.py.
 
 [jev]
-api_key_env = "OPENROUTER_API_KEY"        # the OpenRouter key, set as an environment variable on the Mac
-egress = "hybrid"                         # hybrid: page text, and screenshots when JEV is unsure; hybrid-text: text only
+api_key_env = "OPENROUTER_API_KEY"        # used only when the OpenRouter key is the one found
+egress = "hybrid"                         # hybrid: page text, and screenshots when unsure; hybrid-text: text only
 
-[reader]                                  # the model that reads the plain-English steps (hybrid mode)
-provider = "openrouter"
-model = ""                                # FILL IN: an OpenRouter model id
+[reader]
+provider = "auto"                         # auto, openrouter, anthropic or openai (SUPER_TESTER_PROVIDER wins)
+model = ""                                # empty: each provider's default (SUPER_TESTER_READER_MODEL wins)
 api_key_env = "OPENROUTER_API_KEY"
 
 # --------------------------------------------------------------------------- one light browser

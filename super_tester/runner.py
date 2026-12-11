@@ -1,7 +1,7 @@
 """Run a batch: the build check, then one item at a time in one headless browser with video, then the stamp.
 
-Light on the Mac by design: one browser process at a time (never parallel), headless, no Explore swarm, JEV and the
-step reader on OpenRouter instead of a local model, telemetry off. The backup browser (WebKit) is used for an item
+Light on the Mac by design: one browser process at a time (never parallel), headless, no Explore swarm, a hosted model
+(OpenRouter with JEV, Anthropic or OpenAI, whichever key is found) instead of a local model, telemetry off. The backup browser (WebKit) is used for an item
 only when the main browser could not start; a check that fails in Chromium is a real failure and is never retried in
 another browser.
 """
@@ -20,6 +20,7 @@ from super_tester import evidence, fixloop
 from super_tester.batch import Batch
 from super_tester.buildcheck import BuildResult, check_build
 from super_tester.cases import build_case, case_id
+from super_tester.models import KEY_NAMES, ModelChoice, choose
 from super_tester.settings import PINNED_HERCULES, Settings
 from super_tester.stamp import RED, BatchStamp, ItemRun, stamp_batch
 
@@ -36,31 +37,39 @@ def _subprocess(command: Sequence[str], env: Mapping[str, str], timeout_s: int) 
     return done.returncode, done.stdout, done.stderr
 
 
-def hercules_env(settings: Settings, base: Mapping[str, str]) -> dict[str, str]:
-    """The environment each run gets: telemetry off, JEV decides, the reader on OpenRouter, the coverage audit on."""
+def model_choice(settings: Settings, env: Mapping[str, str]) -> ModelChoice | None:
+    return choose(env, model=settings.reader_model, provider=settings.reader_provider)
+
+
+def hercules_env(settings: Settings, base: Mapping[str, str], choice: ModelChoice) -> dict[str, str]:
+    """The environment each run gets: telemetry off, the chosen hosted model, the coverage audit and strict plans on."""
     env = dict(base)
     env.update(
         {
             "HERCULES_TELEMETRY": "true" if settings.telemetry else "false",
-            "HERCULES_DECIDER_BACKEND": "jev",
-            "HERCULES_DECIDER_TRANSPORT": "openrouter",
+            "HERCULES_DECIDER_BACKEND": "jev" if choice.mode == "hybrid" else "local",
             "HERCULES_EGRESS": settings.egress,
-            "HERCULES_LLM_PROVIDER": settings.reader_provider,
-            "HERCULES_LLM_API_KEY_ENV": settings.reader_key_env,
+            "HERCULES_LLM_PROVIDER": choice.provider,
+            "HERCULES_LLM_MODEL": choice.model,
+            "HERCULES_LLM_API_KEY_ENV": choice.key_env,
+            # A hosted model: the tier only sets context and picture budgets, so the Mac's memory does not shrink them.
+            "HERCULES_LLM_TIER": "recommended",
             "HERCULES_PLAN_COVERAGE": "true",
             "HERCULES_PLAN_STRICT": "true",
         }
     )
+    if choice.mode == "hybrid":
+        env["HERCULES_DECIDER_TRANSPORT"] = "openrouter"
     if not settings.telemetry:
         env["DO_NOT_TRACK"] = "1"
-    if settings.reader_model:
-        env["HERCULES_LLM_MODEL"] = settings.reader_model
     return env
 
 
-def run_command(case_path: Path, project: Path, settings: Settings, hercules: str = "hercules") -> list[str]:
-    command = [hercules, "run", str(case_path), "--project", str(project), "--mode", "hybrid", "--egress", settings.egress]
-    command += ["--jev-key-env", settings.jev_key_env, "--strict", "--json"]
+def run_command(case_path: Path, project: Path, settings: Settings, choice: ModelChoice, hercules: str = "hercules") -> list[str]:
+    command = [hercules, "run", str(case_path), "--project", str(project), "--mode", choice.mode, "--egress", settings.egress]
+    if choice.mode == "hybrid":
+        command += ["--jev-key-env", choice.key_env]
+    command += ["--strict", "--json"]
     if not settings.telemetry:
         command.append("--no-telemetry")
     return command
@@ -74,11 +83,13 @@ def preflight(settings: Settings, batch: Batch, env: Mapping[str, str], run: Run
         problems.append(f"Hercules is not installed or does not start ({(err or out).strip()[:200]})")
     elif PINNED_HERCULES not in out:
         problems.append(f"Hercules {out.strip()} is installed; the tester is pinned to {PINNED_HERCULES}")
-    for name in sorted({settings.jev_key_env, settings.reader_key_env}):
-        if not env.get(name):
-            problems.append(f"the environment variable {name} is not set (the OpenRouter key)")
-    if not settings.reader_model:
-        problems.append("reader.model is empty: choose the OpenRouter model that reads the steps")
+    try:
+        choice = model_choice(settings, env)
+    except ValueError as exc:
+        problems.append(str(exc))
+    else:
+        if choice is None:
+            problems.append(f"no model key found: put one of {', '.join(KEY_NAMES.values())} in a .env file or the shell")
     if batch.target not in settings.targets:
         problems.append(f"the batch's target {batch.target!r} is not in the settings")
     else:
@@ -154,7 +165,9 @@ def run_batch(
     build = check_build(settings.build_check, target.base_url, batch.build_id, **kwargs)
     if not build.ok:
         return BatchOutcome(build, None, [build.reason], folder)
-    env_for_runs = hercules_env(settings, base_env)
+    choice = model_choice(settings, base_env)
+    assert choice is not None  # preflight made sure
+    env_for_runs = hercules_env(settings, base_env, choice)
     cases_dir = project / ".hercules" / "cases" / "super-tester" / batch.batch_id
     cases_dir.mkdir(parents=True, exist_ok=True)
     runs_root = project / ".hercules" / "runs"
@@ -165,7 +178,7 @@ def run_batch(
         for browser in (settings.browser_main, settings.browser_backup):
             path = cases_dir / f"{case_id(batch, item)}.json"
             path.write_text(json.dumps(build_case(batch, item, settings, browser=browser), indent=2) + "\n", encoding="utf-8")
-            code, out, err = run(run_command(path, project, settings, hercules), env_for_runs, settings.item_timeout_s + 300)
+            code, out, err = run(run_command(path, project, settings, choice, hercules), env_for_runs, settings.item_timeout_s + 300)
             result = _result(out)
             run_id = (result or {}).get("run_id")
             outcome = ItemRun(
