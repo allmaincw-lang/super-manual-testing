@@ -12,7 +12,6 @@ Every .env file found is read; for each variable the first place that has it win
 Only the files' paths and the names of variables are ever printed, never a value.
 """
 
-
 from __future__ import annotations
 
 import os
@@ -30,7 +29,16 @@ EXPECTED = (
 )
 # One model key is enough (see models.py); the first one found is used.
 MODEL_KEYS = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
-OPTIONAL = ("SUPER_TESTER_CLOSER_OS_URL", "SUPER_TESTER_CRM_URL", "SUPER_TESTER_PROVIDER", "SUPER_TESTER_READER_MODEL", "SUPER_TESTER_CONFIRMED", "SUPER_TESTER_BUILD_URL", "SUPER_TESTER_BUILD_JSON_KEY", "SUPER_TESTER_BUILD_HEADER")
+OPTIONAL = (
+    "SUPER_TESTER_CLOSER_OS_URL",
+    "SUPER_TESTER_CRM_URL",
+    "SUPER_TESTER_PROVIDER",
+    "SUPER_TESTER_READER_MODEL",
+    "SUPER_TESTER_CONFIRMED",
+    "SUPER_TESTER_BUILD_URL",
+    "SUPER_TESTER_BUILD_JSON_KEY",
+    "SUPER_TESTER_BUILD_HEADER",
+)
 
 
 def parse(text: str) -> dict[str, str]:

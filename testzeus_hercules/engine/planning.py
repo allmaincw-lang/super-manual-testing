@@ -194,9 +194,11 @@ async def _covered(
     repaired = False
     if gaps and callable(repair):
         reasons = {
-            step: "the check gave no answer for this step, so it is not known to be covered"
-            if step in unanswered
-            else f"the check found the reading may leave out part of this step ({probability:.0%} likely covered)"
+            step: (
+                "the check gave no answer for this step, so it is not known to be covered"
+                if step in unanswered
+                else f"the check found the reading may leave out part of this step ({probability:.0%} likely covered)"
+            )
             for step, probability in gaps.items()
         }
         fixed = await repair(items, reasons, names=names)

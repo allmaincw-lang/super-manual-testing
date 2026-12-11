@@ -52,15 +52,25 @@ def ready_settings():
 def write_run(root: Path, run_id: str, *, status="passed", step_status="passed", criteria="passed", coverage=True, video=True, gaps=()):
     run_dir = root / ".hercules" / "runs" / run_id
     run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(json.dumps({
-        "run_id": run_id, "status": status, "case_id": "c",
-        "steps": [{"index": 1, "action": "verify", "expected": 'I should see "Saved"', "status": step_status, "actual": "the page shows Cancelled"}],
-        "evidence": {"video": "video.webm" if video else None},
-    }))
-    (run_dir / "plan.json").write_text(json.dumps({
-        "results": [{"criterion": "1.1.c1", "text": "Saved is shown", "status": criteria, "actual": "x"}],
-        "coverage": {"checked": coverage, "gaps": [{"step": step, "probability": 0.5, "repaired": False, "answered": False} for step in gaps]},
-    }))
+    (run_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "status": status,
+                "case_id": "c",
+                "steps": [{"index": 1, "action": "verify", "expected": 'I should see "Saved"', "status": step_status, "actual": "the page shows Cancelled"}],
+                "evidence": {"video": "video.webm" if video else None},
+            }
+        )
+    )
+    (run_dir / "plan.json").write_text(
+        json.dumps(
+            {
+                "results": [{"criterion": "1.1.c1", "text": "Saved is shown", "status": criteria, "actual": "x"}],
+                "coverage": {"checked": coverage, "gaps": [{"step": step, "probability": 0.5, "repaired": False, "answered": False} for step in gaps]},
+            }
+        )
+    )
     if video:
         (run_dir / "video.webm").write_bytes(b"\x1aE\xdf\xa3 fake webm data")
     (run_dir / "step-1.jpg").write_bytes(b"\xff\xd8 fake")
@@ -103,7 +113,7 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(batch_file.BatchError):
             batch_file.parse(data)
         data = json.loads((TEMPLATES / "batch-example.json").read_text())
-        data["items"][0]["expected"] = ["I should see \"Saved\""]
+        data["items"][0]["expected"] = ['I should see "Saved"']
         with self.assertRaises(batch_file.BatchError):
             batch_file.parse(data)
 
@@ -266,7 +276,13 @@ class RunnerTests(unittest.TestCase):
         def run(command, env, timeout):
             if command[1] == "version":
                 return 0, "2.0.3", ""
-            seen.update(mode=command[command.index("--mode") + 1], jev="--jev-key-env" in command, backend=env["HERCULES_DECIDER_BACKEND"], provider=env["HERCULES_LLM_PROVIDER"], model=env["HERCULES_LLM_MODEL"])
+            seen.update(
+                mode=command[command.index("--mode") + 1],
+                jev="--jev-key-env" in command,
+                backend=env["HERCULES_DECIDER_BACKEND"],
+                provider=env["HERCULES_LLM_PROVIDER"],
+                model=env["HERCULES_LLM_MODEL"],
+            )
             write_run(project, "run-1")
             return 0, json.dumps({"run_id": "run-1", "status": "passed"}), ""
 

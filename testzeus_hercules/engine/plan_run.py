@@ -268,11 +268,7 @@ class PlanRun:
                 mismatch: str | None = None
                 if match is None and ran:  # the same check of the step's outcome, in order (its text written another way)
                     match = next(
-                        (
-                            position
-                            for position, entry in enumerate(entries)
-                            if position not in used and entry.check in labels and (criterion.check == "judged" or _same_text(entry.expected, wanted))
-                        ),
+                        (position for position, entry in enumerate(entries) if position not in used and entry.check in labels and (criterion.check == "judged" or _same_text(entry.expected, wanted))),
                         None,
                     )
                     if match is None:  # a check of the same kind for other text is not evidence for this criterion
